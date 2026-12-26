@@ -1,0 +1,91 @@
+# 时夹 · Shijia
+
+**用日历管理本地文件，让会议里的需求一路跟到验收。**
+
+还记得上周一上午九点开的会，却想不起逐字稿存在哪儿？在时夹里，点开那一小时，就能看到原始资料、讨论中提出的需求、开发结果和还没验收的任务。
+
+![时夹周视图，选中搜索需求评审后，右侧显示三份资料和三项任务](docs/week.png)
+
+*图中为演示数据。仓库不包含个人会议资料。*
+
+## 从一场会议开始
+
+1. **建事件。** 在周历上从 09:00 拖到 10:00，输入会议名称，选择所属日历。一次微信群讨论也可以单独建事件。
+2. **放资料。** 把录音、录像、逐字稿或整个文件夹拖进事件，或直接粘贴聊天文字和截图。大文件可保留在原位置，只记录路径。
+3. **整理任务。** 手动填写任务和验收标准，或把会议路径交给外部 Codex。每条任务都可以标明文件名和原文时间戳。
+4. **核对结果。** 在会议里查看改动和测试证据，选择通过或退回。进度只统计已通过验收的任务。
+
+## 快速开始
+
+在 macOS 上安装 Python 3.9 或更高版本即可从源码试用。以下命令使用独立的临时项目，避免混入已有资料。
+
+```sh
+git clone https://github.com/Hizome/shijia.git
+cd shijia
+export SHIJIA_HOME="$(mktemp -d)/初次体验"
+./shijia projects create "$SHIJIA_HOME"
+./shijia serve --open
+```
+
+这是本机浏览器预览，按 **Ctrl+C** 停止。临时目录可能被系统清理，正式使用时请选择长期保存的位置。
+
+### 构建 macOS 桌面应用
+
+桌面版面向 Apple Silicon，构建目标为 macOS 13 及以上。需要 Xcode Command Line Tools 和 arm64 版的 **python-build-standalone 3.12**。若已用 uv 安装该运行时，构建脚本会检查本机默认路径。其他安装位置可通过 `SHIJIA_BUILD_PYTHON` 指定解释器。
+
+```sh
+./desktop/build.sh
+open dist/时夹.app
+```
+
+构建会生成带独立运行时的 `dist/时夹.app` 和 `dist/时夹-macOS-arm64.zip`。桌面版使用 AppKit 和 WebKit，在本机启动私有服务。构建产物使用本地签名，未做 Apple 公证。源码仓库不附带预编译程序。
+
+## 项目和数据
+
+一个时夹项目对应一个文件夹，可以有多本日历。**打开项目**直接使用原目录，**导入项目**会从项目文件夹或导出的 ZIP 创建独立副本。切换时，原项目保留在原处。
+
+```text
+工作日历/
+├── shijia.json           项目标识、版本和日历列表
+├── AGENTS.md             外部 Agent 操作说明
+├── 操作记录.jsonl
+├── 项目清单.json          手动保存时的文件校验清单
+└── 2026-12-21_0900_搜索评审_<ID>/
+    ├── event.json        时间、日历和关联的代码项目
+    ├── AGENTS.md
+    ├── 任务.json          任务、进度及验收历史
+    ├── 原始资料/
+    └── 工作文档/
+```
+
+导出的项目包包含本地资料和记录。**原地引用的文件、关联的代码仓库只保留路径**，需要另外备份。建议将真实资料库放在源码目录之外。
+
+## 交给 Codex 或其他 Agent
+
+时夹不需要模型 API Key。可以复制会议路径，在已有的 Codex 会话里发出这样的请求：
+
+> 请读取这场会议的 AGENTS.md 和全部原始资料，把需求按来源写入任务清单。有歧义的地方单独列出，这次先不要修改代码。
+
+外部 Agent 可以通过文件系统和 CLI 继续工作，即使桌面应用已退出。长任务开始前，建议用 `SHIJIA_HOME` 固定项目目录并检查项目 ID，避免操作到切换后的项目。
+
+```sh
+./shijia projects check
+./shijia meetings list --last-week
+./shijia meetings list --query 搜索
+./shijia tasks list --unfinished
+```
+
+时夹目前不自动抓取飞书或微信消息，不内置录音转写。查看 [使用手册](docs/usage.md)、[项目操作说明模板](project-guide.md) 和 [会议操作说明模板](meeting-guide.md)。
+
+## 测试
+
+```sh
+python3 -m unittest discover -s tests -v
+# 完成桌面构建后
+python3 tests/desktop.py
+# 已安装 playwright-core 和 Google Chrome 时
+node tests/calendars.cjs
+node tests/flow.cjs
+```
+
+测试使用隔离目录，覆盖项目导入导出、任务回写、并发修改、资料保护和桌面项目切换。

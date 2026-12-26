@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>时夹 · 事件详情</title>
+  <link rel="stylesheet" href="/detail.css" />
+  <body>
+    <nav>
+      <div class="logo">
+        <svg
+          viewBox="0 0 28 28"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.1"
+          stroke-linejoin="round"
+        >
+          <path
+            d="M3 22V6q0-2 2-2h6l3 3h9q2 0 2 2v13q0 2-2 2H5q-2 0-2-2zM3 12h22M8 17h4m3 0h4"
+          /></svg
+        >时夹
+      </div>
+      <span class="sep"></span><button class="link" id="back">‹ 返回日历</button
+      ><span id="sync" class="tail demo">连接中</span
+      ><button class="quiet" onclick="poll(true)">刷新</button>
+    </nav>
+    <main>
+      <div class="spread head">
+        <div class="row">
+          <div class="day"></div>
+          <div>
+            <h1></h1>
+            <div class="meta"></div>
+          </div>
+        </div>
+        <div class="row">
+          <button id="copyPath" onclick="copyText(db.path,'已复制会议路径')">
+            复制会议路径</button
+          ><button class="blue" id="instructionsBtn" onclick="handoff()">
+            给 Codex 的指令
+          </button>
+        </div>
+      </div>
+      <div class="row" id="folder">
+        <b style="white-space: nowrap">会议目录</b><span class="sep"></span
+        ><span id="path"></span
+        ><button class="link tail" id="reveal">在 Finder 中打开</button>
+      </div>
+      <div id="notes" class="note" hidden></div>
+      <div class="warn" id="conflict" hidden></div>
+      <div class="tabs" id="tabs"></div>
+      <div id="view"></div>
+    </main>
+    <dialog id="modal"></dialog>
+    <div role="status" id="toast" hidden></div>
+    <script src="/shared.js"></script>
+    <script src="/detail.js"></script>
+  </body>
+</html>

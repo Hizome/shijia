@@ -1,0 +1,12 @@
+#!/bin/sh
+# A supplied SHIJIA_HOME always wins. Otherwise follow the current desktop project.
+config="$HOME/Library/Application Support/时夹/资料库路径.txt"
+if [ -z "${SHIJIA_HOME:-}" ] && [ -f "$config" ]; then
+    SHIJIA_HOME="$(cat "$config")"
+    if [ ! -d "$SHIJIA_HOME" ]; then
+        echo "找不到上次打开的项目，请在时夹中打开项目。" >&2
+        exit 1
+    fi
+    export SHIJIA_HOME
+fi
+exec /usr/bin/python3 "$(dirname "$0")/shijia.py" "$@"

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="UTF-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>时夹 · 日历</title>
+  <link rel="stylesheet" href="/calendar.css" />
+  <body>
+    <header>
+      <div class="brand">
+        <button aria-label="侧栏" id="hamburger">☰</button>
+        <div class="logo">
+          <svg
+            viewBox="0 0 28 28"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.1"
+            stroke-linejoin="round"
+          >
+            <path
+              d="M3 22V6q0-2 2-2h6l3 3h9q2 0 2 2v13q0 2-2 2H5q-2 0-2-2zM3 12h22M8 17h4m3 0h4"
+            /></svg
+          >时夹
+        </div>
+      </div>
+      <div class="nav">
+        <button class="border" id="today">今天</button
+        ><button id="prev" aria-label="上一页">‹</button
+        ><button id="next" aria-label="下一页">›</button>
+        <h1 id="period"></h1>
+      </div>
+      <div class="modes">
+        <button data-mode="day">日</button><button data-mode="week">周</button
+        ><button data-mode="month">月</button>
+      </div>
+      <button id="search" class="border">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        >
+          <circle cx="10" cy="10" r="7" />
+          <path d="M15 15l6 6" /></svg
+        ><span>搜索事件</span><kbd>⌘ K</kbd>
+      </button>
+      <button id="new" class="primary">＋ 新建事件</button>
+    </header>
+    <div id="layout">
+      <aside id="side">
+        <button id="workspace" class="border" title="项目管理">
+          <span id="projectName">时夹项目</span><span class="tail">⌄</span>
+        </button>
+        <div class="row" id="overview">
+          <button onclick="search(false)" id="allEvents">项目事件</button>
+          <button onclick="activity()">操作记录</button>
+        </div>
+        <div class="between">
+          <b id="miniTitle"></b>
+          <div>
+            <button id="miniPrev" aria-label="上个月">‹</button
+            ><button id="miniNext" aria-label="下个月">›</button>
+          </div>
+        </div>
+        <div id="mini"></div>
+        <div class="divider"></div>
+        <div class="between">
+          <h3>项目日历</h3>
+          <button onclick="calendarForm()" aria-label="新增日历">＋</button>
+        </div>
+        <div id="calendars"></div>
+        <div class="divider"></div>
+        <div class="between">
+          <h3>任务状态</h3>
+          <button id="reset">全部</button>
+        </div>
+        <div id="filters"></div>
+        <div class="divider"></div>
+        <div id="stats"></div>
+        <footer>
+          <button id="agent">复制资料库路径</button
+          ><button id="archive">已归档事件</button>
+          <div id="connection"></div>
+        </footer>
+      </aside>
+      <main>
+        <div id="message" hidden></div>
+        <div id="calendar"></div>
+      </main>
+      <aside id="inspector" hidden></aside>
+    </div>
+    <dialog id="dialog"></dialog>
+    <div role="status" id="toast" hidden></div>
+    <script src="/shared.js"></script>
+    <script src="/calendar.js"></script>
+  </body>
+</html>
