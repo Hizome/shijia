@@ -144,12 +144,12 @@ function warn(s) {
   $("#message").textContent = s;
   $("#message").hidden = !s;
 }
-async function copy(s) {
+async function copy(s, label = "路径") {
   try {
     await navigator.clipboard.writeText(s);
-    toast("路径已复制");
+    toast(label + "已复制");
   } catch {
-    prompt("复制路径", s);
+    prompt("复制" + label, s);
   }
 }
 function remember() {
@@ -454,6 +454,94 @@ function frameEvent(e) {
       calendar.scrollLeft += r.left - c.left - 65;
   }
 }
+const savingNotes = new Set();
+function setupNotes(d, notes) {
+  const id = d.event.id;
+  const key = "quickNote:" + d.workspace.id + ":" + id;
+  const form = $("#noteForm");
+  const input = $("#quickNote");
+  const button = $("#addNote");
+  const sync = () => {
+    input.readOnly = savingNotes.has(key);
+    button.disabled = input.readOnly || !input.value.trim();
+  };
+  input.value = sessionStorage.getItem(key) || "";
+  sync();
+  input.oninput = () => {
+    sync();
+    if (input.value) sessionStorage.setItem(key, input.value);
+    else sessionStorage.removeItem(key);
+  };
+  input.onkeydown = (ev) => {
+    if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey) && !ev.isComposing) {
+      ev.preventDefault();
+      form.requestSubmit();
+    }
+  };
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (savingNotes.has(key) || !input.value.trim()) return;
+    savingNotes.add(key);
+    sync();
+    let saved = false;
+    try {
+      const now = new Date();
+      const time = now.toTimeString().slice(0, 8).replaceAll(":", "");
+      const ms = String(now.getMilliseconds()).padStart(3, "0");
+      const name = `${ymd(now)}_${time}_${ms}_${crypto.randomUUID().slice(0, 8)}.txt`;
+      const file = new File([input.value], name, { type: "text/plain" });
+      file.entryPath = "随手记/" + name;
+      await upload(eventPath(id), file);
+      sessionStorage.removeItem(key);
+      saved = true;
+    } catch (err) {
+      toast("未能添加，已保留输入 · " + err.message);
+    } finally {
+      savingNotes.delete(key);
+    }
+    if (selected !== id) return;
+    if (saved) input.value = "";
+    if (!form.isConnected) await select(id);
+    else if (saved) await select(id, true);
+    if (selected === id) {
+      sync();
+      $("#quickNote")?.focus({ preventScroll: true });
+    }
+  };
+
+  const list = $("#noteList");
+  const more = $("#moreNotes");
+  let shown = 0;
+  const showMore = () => {
+    for (const f of notes.slice(shown, shown + 3)) {
+      const row = document.createElement("article");
+      const [date, time] = f.name.split("/")[1].split("_");
+      row.innerHTML = `<div class="between"><small>${date.slice(5)} ${time.slice(0, 2)}:${time.slice(2, 4)}</small>
+        <div><button type="button" aria-label="复制随手记" disabled>${icon("copy")}</button><button type="button">查看</button></div></div><p>读取中…</p>`;
+      const [copyNote, view] = row.querySelectorAll("button");
+      const body = row.querySelector("p");
+      view.onclick = () => openDetail(0, f.group + "/" + f.name);
+      list.append(row);
+      const path = [f.group, ...f.name.split("/")].map(encodeURIComponent).join("/");
+      fetch(eventPath(id) + "text/" + path)
+        .then((r) => {
+          if (!r.ok) throw Error();
+          return r.text();
+        })
+        .then((text) => {
+          body.innerHTML = noteHTML(text);
+          copyNote.disabled = false;
+          copyNote.onclick = () => copy(text, "随手记");
+        })
+        .catch(() => { body.textContent = "读取失败，请刷新后重试"; });
+      shown++;
+    }
+    more.hidden = shown >= notes.length;
+    more.textContent = "显示更早的随手记（" + (notes.length - shown) + "）";
+  };
+  more.onclick = showMore;
+  showMore();
+}
 async function select(id, quiet = false) {
   selected = id;
   remember();
@@ -482,7 +570,11 @@ async function select(id, quiet = false) {
       JSON.stringify(detail.files) === JSON.stringify(d.files)
     )
       return;
+    const active = detail?.event.id === id && document.activeElement === $("#quickNote")
+      ? document.activeElement : null;
     detail = d;
+    const notes = d.files.filter(isQuickNote).sort((a, b) => b.name.localeCompare(a.name));
+    const files = d.files.filter((f) => !isQuickNote(f));
     const e = d.event,
       status = events.find((i) => i.id === id)?.status || "empty";
     const offset = quiet ? inspector.scrollTop : 0;
@@ -490,21 +582,34 @@ async function select(id, quiet = false) {
     inspector.innerHTML = `<div class="between">${badge(status)}<div><button id="editEvent" aria-label="编辑事件">${icon("edit")}</button><button onclick="openDetail()">展开详情 ↗</button><button aria-label="收起" onclick="select('')">${icon("close")}</button></div></div>
  <h2>${esc(e.title)}</h2><div class="sub">${label(e)}</div><div class="sub">${esc(calendarName(e.calendar))} · ${esc(e.kind)} ${e.project ? " · " + esc(e.project) : ""}</div>${e.notes ? '<p style="white-space:pre-wrap;margin-top:8px">' + esc(e.notes) + "</p>" : ""}
  <div class="divider"></div>
- <h3>会议文件　<small>${d.files.length} 份</small></h3>
- ${d.files.map((f, i) => `<button class="pick" data-file="${i}">${icon("file", f.group === "原始资料" ? "#4079ed" : "#0c957b")}${esc(f.name)}<span class="tail">${sizeLabel(f.size)}</span></button>`).join("")}
+ <h3><label for="quickNote">随手记</label>　<small>${notes.length} 条</small></h3>
+ <form id="noteForm">
+   <textarea id="quickNote" rows="2" placeholder="输入文字或粘贴飞书链接…"></textarea>
+   <div class="between"><small>${navigator.platform.includes("Mac") ? "⌘" : "Ctrl"} + Enter 添加</small>
+   <button id="addNote" class="primary" type="submit" disabled>${icon("plus")}添加一条</button></div>
+ </form>
+ <div id="noteList"></div><button id="moreNotes" hidden></button>
+ <h3>会议文件　<small>${files.length} 份</small></h3>
+ ${files.map((f, i) => `<button class="pick" data-file="${i}">${icon("file", f.group === "原始资料" ? "#4079ed" : "#0c957b")}${esc(f.name)}<span class="tail">${sizeLabel(f.size)}</span></button>`).join("")}
  <button class="drop" onclick="$('#picker').click()">＋ 选择或拖入资料<br>也可直接粘贴截图和文字</button><input id="picker" hidden multiple type="file">
  <div class="between"><h3>任务与验收</h3><button onclick="openDetail(1)">管理 ›</button></div>
  ${d.tasks.map((t) => `<button class="pick" onclick="openDetail(1,'',${t.id})">${icon(t.state, states[t.state][1])}${esc(t.title)}<small class="tail">${formats[t.state]}</small></button>`).join("") || "<small>暂无任务，可手动添加或由外部 Agent 写入。</small>"}
  <div class="divider"></div>
  <button id="path" class="border wide">${icon("copy")}复制会议路径</button>
  <button class="primary wide" onclick="openDetail(3)">给 Codex 的指令</button>`;
+    setupNotes(d, notes);
+    if (active) {
+      const input = $("#quickNote");
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(active.selectionStart, active.selectionEnd);
+    }
     $("#editEvent").onclick = () => edit(e);
     $("#path").onclick = () => copy(d.path);
     $("#picker").onchange = (ev) => bring(ev.target.files, id);
     inspector.querySelectorAll("[data-file]").forEach(
       (b) =>
         (b.onclick = () => {
-          const f = d.files[b.dataset.file];
+          const f = files[b.dataset.file];
           openDetail(0, f.group + "/" + f.name);
         }),
     );
@@ -548,6 +653,7 @@ async function bring(files, id) {
   );
 }
 document.addEventListener("paste", (e) => {
+  if (e.target === $("#quickNote") && e.clipboardData.getData("text/plain")) return;
   if (!dialog.open && selected) {
     e.preventDefault();
     bring(pastedFiles(e), selected);
@@ -709,7 +815,7 @@ window.addEventListener("pageshow", (e) => {
 });
 
 window.addEventListener("beforeunload", (e) => {
-  if (importing) {
+  if (importing || savingNotes.size) {
     e.preventDefault();
     e.returnValue = "";
   }

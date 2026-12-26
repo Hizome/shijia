@@ -59,6 +59,23 @@ const stamp = () =>
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 const weekDay = (d) => (d.getDay() + 6) % 7;
 const eventPath = (id) => "/m/" + id + "/";
+const isQuickNote = (file) =>
+  file.group === "原始资料" &&
+  /^随手记\/\d{4}-\d{2}-\d{2}_\d{6}_\d{3}_[a-f0-9]{8}\.txt$/.test(file.name);
+function noteHTML(text) {
+  // Escape every segment, including the displayed URL. Never render pasted HTML.
+  return text.split(/(https?:\/\/[^\s<>"'，。！？、；：（）【】「」]+)/gi).map((part, i) => {
+    if (i % 2 === 0) return esc(part);
+    const url = part.replace(/[.,!?;:]+$/, "");
+    try {
+      const link = new URL(url);
+      if (["http:", "https:"].includes(link.protocol) && link.hostname)
+        return `<a href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>` +
+          esc(part.slice(url.length));
+    } catch {}
+    return esc(part);
+  }).join("");
+}
 const label = (e) =>
   e.date +
   " 周" +

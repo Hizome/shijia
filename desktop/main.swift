@@ -239,8 +239,10 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDele
     web.evaluateJavaScript(
       """
       (() => {
-        if (typeof importing!='undefined' && importing || typeof busy!='undefined' && busy) return 2;
-        return (typeof dirty!='undefined' && dirty || !!document.querySelector('dialog[open] form')) ? 1 : 0;
+        if (typeof importing!='undefined' && importing || typeof busy!='undefined' && busy
+            || typeof savingNotes!='undefined' && savingNotes.size) return 2;
+        return (typeof dirty!='undefined' && dirty || document.querySelector('#quickNote')?.value.trim()
+            || !!document.querySelector('dialog[open] form')) ? 1 : 0;
       })()
       """
     ) { [weak self] value, _ in
@@ -306,6 +308,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDele
     web.evaluateJavaScript(
       """
       Boolean((typeof importing!='undefined' && importing) || (typeof busy!='undefined' && busy)
+      || (typeof savingNotes!='undefined' && savingNotes.size) || document.querySelector('#quickNote')?.value.trim()
       || (typeof dirty!='undefined' && dirty) || document.querySelector('dialog[open] form'))
       """
     ) { [weak self] value, _ in
@@ -617,7 +620,12 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDele
       return
     }
     let local = url.host == root.host && url.port == root.port && url.scheme == root.scheme
-    if action.shouldPerformDownload && (local || url.scheme == "blob") {
+    if action.navigationType == .linkActivated, action.sourceFrame.isMainFrame,
+      action.targetFrame == nil, !local, ["https", "http"].contains(url.scheme ?? "")
+    {
+      decisionHandler(.cancel)
+      NSWorkspace.shared.open(url)
+    } else if action.shouldPerformDownload && (local || url.scheme == "blob") {
       decisionHandler(.download)
     } else if local
       || (url.absoluteString == "about:blank" && action.targetFrame?.isMainFrame == false)
@@ -740,6 +748,13 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDele
           await select(e.id);
           if(!document.querySelector('#inspector').textContent.includes('会议.txt') ||
              !document.querySelector('#inspector').textContent.includes('新任务'))throw Error('Missing data');
+          const input=document.querySelector('#quickNote');
+          input.value='评审链接 https://example.org/review';
+          input.dispatchEvent(new Event('input'));
+          await document.querySelector('#noteForm').onsubmit(new Event('submit'));
+          const saved=await api(path+'meeting');
+          if(!saved.files.some(isQuickNote) || document.querySelector('#quickNote').value)
+            throw Error('Sidebar note was not saved');
           return true;
       """, arguments: [:], in: nil, in: .page
     ) { [weak self] result in

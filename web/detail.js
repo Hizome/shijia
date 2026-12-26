@@ -364,7 +364,9 @@ async function preview(f) {
         .split("\n")
         .filter(Boolean)
         .map((line) =>
-          line.startsWith("# ")
+          isQuickNote(f)
+            ? "<p>" + noteHTML(line) + "</p>"
+            : line.startsWith("# ")
             ? "<h2>" + esc(line.slice(2)) + "</h2>"
             : "<p>" + esc(line.replace(/^- /, "• ")) + "</p>",
         )

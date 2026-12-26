@@ -518,6 +518,71 @@ main {
 #inspector .divider {
   margin: 17px 0;
 }
+#noteForm {
+  border: 1px solid #dce4f1;
+  border-radius: 10px;
+  padding: 9px 10px 8px;
+}
+#noteForm:focus-within {
+  border-color: #709ef5;
+  box-shadow: 0 0 0 3px #edf4ff;
+}
+#quickNote {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  resize: vertical;
+  min-height: 44px;
+  margin-bottom: 6px;
+}
+#quickNote::placeholder {
+  color: #8492a8;
+}
+#noteForm small,
+#noteList small {
+  font-size: 12px;
+}
+#addNote {
+  font-size: 13px;
+  padding: 5px 10px;
+  gap: 3px;
+}
+#addNote:disabled {
+  background: #eaf1ff;
+  color: #5677b3;
+  cursor: default;
+}
+#noteList article {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0 10px;
+}
+#noteList button {
+  color: var(--mute);
+  padding: 4px 6px;
+  font-size: 12px;
+}
+#noteList p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 8em;
+  overflow: auto;
+  line-height: 1.6;
+}
+#noteList a,
+#noteList button:hover,
+#moreNotes {
+  color: var(--blue);
+}
+#moreNotes {
+  width: 100%;
+  font-size: 13px;
+}
+#moreNotes[hidden] {
+  display: none;
+}
 .badge {
   color: var(--tone);
   background: var(--fill);
