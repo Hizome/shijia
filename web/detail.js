@@ -708,7 +708,11 @@ function handoff(id) {
       db.event.title +
       "\n会议目录：" +
       db.path +
-      "\n请固定使用会议目录的上级文件夹作为 SHIJIA_HOME，执行前核对 shijia.json 的项目 ID。若应用已切换项目，不要使用默认路径。\n请先读该目录的 AGENTS.md，查看全部原始资料、工作文档和最新任务。标明出处、未能读取的文件与待确认项，保留原始资料。\n" +
+      "\n时夹命令行工具：" +
+      db.cli +
+      "\nAI 操作指南：" +
+      db.cli.slice(0, db.cli.lastIndexOf("/") + 1) +
+      "AGENTS.md\n请先读上述指南，使用以上工具路径。固定使用会议目录的上级文件夹作为 SHIJIA_HOME，执行前核对 shijia.json 的项目 ID。若应用已切换项目，不要使用默认路径。\n查看会议目录的 AGENTS.md、全部原始资料、工作文档和最新任务。标明出处、未能读取的文件与待确认项，保留原始资料。\n" +
       (id ? "只处理任务 T-" + id + "。\n" : "") +
       (mode
         ? "目标项目：" + project + "。项目不明确时先确认，勿改时夹本身。\n"

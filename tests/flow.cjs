@@ -87,9 +87,10 @@ const server = child.spawn("python3", [path.join(root, "shijia.py"), "serve"], {
     await btn("整理并开发");
     assert.equal(await field("目标代码项目").inputValue(), "/tmp/demo");
     await btn("复制指令");
-    assert(
-      (await p.evaluate(() => navigator.clipboard.readText())).includes(m.id),
-    );
+    const prompt = await p.evaluate(() => navigator.clipboard.readText());
+    assert(prompt.includes(m.id) && prompt.includes(m.path));
+    assert(prompt.includes(show().cli));
+    assert(prompt.includes(path.join(root, "AGENTS.md")));
     await btn("＋ 新建文档");
     await field("内容").fill("未解决事项");
     await btn("保存文档");

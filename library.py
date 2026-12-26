@@ -284,11 +284,9 @@ def save_event(data, eid=None):
                     (staging / group).mkdir()
                 atomic(staging / TASKS, encode(dict(tasks=[], logs=[])))
                 atomic(staging / META, encode(event))
-                invocation = 'SHIJIA_HOME="$(cd .. && pwd)" "$HOME/Applications/时夹.app/Contents/Resources/shijia"'
                 guide = (
                     (ROOT / "meeting-guide.md")
                     .read_text()
-                    .replace("{cli}", invocation)
                     .replace("{id}", eid)
                 )
                 atomic(staging / "AGENTS.md", guide.encode())

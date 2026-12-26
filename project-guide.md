@@ -4,11 +4,12 @@
 
 shijia.json 记录项目和日历。每个会议有独立的 event.json、任务.json、原始资料及工作文档。目录名反映创建时的时间，当前时间以 event.json 为准。操作记录.jsonl 和各任务清单中的 logs 共同保存操作历史。
 
-在本项目根目录执行以下命令。若应用安装位置不同，从时夹的文件菜单复制工具路径。请始终显式指定当前项目，忽略旧副本中的绝对命令路径。
+在本项目根目录执行以下命令。使用 Release 安装的 App 时，从「文件 → 复制命令行工具路径」取得工具路径，赋给变量 `cli`。离线指南在同目录的 `AGENTS.md`，无需下载源码或安装 Python。请始终显式指定当前项目，忽略旧副本中的绝对命令路径。
 
 ```sh
 export SHIJIA_HOME="$PWD"
-cli="$HOME/Applications/时夹.app/Contents/Resources/shijia"
+cli="${cli:-/Applications/时夹.app/Contents/Resources/shijia}"
+# 个人安装时可改用 cli="$HOME/Applications/时夹.app/Contents/Resources/shijia"
 "$cli" projects check
 "$cli" meetings list
 "$cli" meetings show 会议ID

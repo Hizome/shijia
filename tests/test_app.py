@@ -150,7 +150,8 @@ class CalendarTests(unittest.TestCase):
             self.assertEqual(r.read().decode(), "会议结论")
         with self.assertRaises(urllib.error.HTTPError) as err:
             urllib.request.urlopen(urllib.request.Request(url + "tasks", data=b"{}"))
-        self.assertEqual(err.exception.code, 403)
+        with err.exception as response:
+            self.assertEqual(response.code, 403)
 
     def test_agent_project_roundtrip(self):
         project = self.root / "业务代码"

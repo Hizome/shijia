@@ -11,7 +11,7 @@ app="$stage/时夹.app"
 res="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$res"
 cp desktop/Info.plist "$app/Contents/"
-cp projects.py project-guide.md library.py server.py shijia.py meeting-guide.md desktop/entry.py "$res"
+cp AGENTS.md LICENSE projects.py project-guide.md library.py server.py shijia.py meeting-guide.md desktop/entry.py "$res"
 cp desktop/cli "$res/shijia"
 chmod +x "$res/shijia"
 mkdir "$res/web"
@@ -32,7 +32,17 @@ codesign --verify --deep --strict --verbose=2 "$app"
 mkdir "$stage/check"
 SHIJIA_HOME="$stage/check" "$res/shijia" meetings list > /dev/null
 SHIJIA_HOME="$stage/check" "$app/Contents/MacOS/Shijia" --self-check
-ditto -c -k --keepParent --norsrc "$app" "$stage/时夹-macOS-arm64.zip"
+# Mark Chinese paths as UTF-8 so non-Apple ZIP readers also recover the app name.
+"$PY" - "$app" "$stage/时夹-macOS-arm64.zip" <<'PY'
+from pathlib import Path
+import sys
+import zipfile
+
+app = Path(sys.argv[1])
+with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as archive:
+    for path in [app, *sorted(app.rglob("*"))]:
+        archive.write(path, path.relative_to(app.parent))
+PY
 if [[ -e dist/时夹.app ]]; then
   test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' dist/时夹.app/Contents/Info.plist)" = local.harry.shijia
   mv dist/时夹.app "$stage/previous.app"

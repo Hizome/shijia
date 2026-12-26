@@ -5,18 +5,25 @@ import json
 import os
 import subprocess
 import tempfile
+import zipfile
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="时夹 测试 ") as work:
     temp = Path(work)
+    archive = root / "dist/时夹-macOS-arm64.zip"
+    with zipfile.ZipFile(archive) as release:
+        assert release.testzip() is None
+        assert all(name.startswith("时夹.app/") for name in release.namelist())
     subprocess.run(
-        ["ditto", "-x", "-k", root / "dist/时夹-macOS-arm64.zip", temp], check=True
+        ["ditto", "-x", "-k", archive, temp], check=True
     )
     package = temp / "时夹.app"
     subprocess.run(["codesign", "--verify", "--deep", "--strict", package], check=True)
     backend = package / "Contents/Resources/shijia"
+    for name in ("AGENTS.md", "LICENSE"):
+        assert (backend.parent / name).read_bytes() == (root / name).read_bytes()
     exe = package / "Contents/MacOS/Shijia"
     store = temp / "资料"
     store.mkdir()
@@ -72,6 +79,24 @@ with tempfile.TemporaryDirectory(prefix="时夹 测试 ") as work:
         "隔离测试",
     )
     eid = record["id"]
+    meeting = Path(record["path"])
+    guide = (meeting / "AGENTS.md").read_text()
+    assert f'meetings show {eid}' in guide and "{cli}" not in guide
+    # Follow the release instructions from a meeting with a different default project.
+    read_steps = guide.split("```sh\n", 1)[1].split('"$cli" tasks add', 1)[0]
+    output = subprocess.check_output(
+        ["/bin/sh", "-ec", read_steps],
+        cwd=meeting,
+        env=dict(isolated, cli=str(backend)),
+        text=True,
+    )
+    project, offset = json.JSONDecoder().raw_decode(output)
+    selected = json.loads(output[offset:])
+    assert project["path"] == str(store.resolve())
+    assert selected["workspace"]["id"] == project["id"]
+    assert selected["event"]["id"] == eid
+    assert Path(selected["cli"]).samefile(backend)
+    print("PASS offline guide · app CLI from a non-default location · pinned project")
     source = temp / "会议笔记.txt"
     source.write_text("需求一")
     cli("files", "add", eid, source)
@@ -90,7 +115,8 @@ with tempfile.TemporaryDirectory(prefix="时夹 测试 ") as work:
                 urlopen(url, timeout=3)
                 raise AssertionError("Desktop endpoint must require the session cookie")
             except HTTPError as err:
-                assert err.code == 403
+                with err:
+                    assert err.code == 403
 
             def snapshot():
                 with urlopen(
@@ -100,6 +126,7 @@ with tempfile.TemporaryDirectory(prefix="时夹 测试 ") as work:
                     return json.load(r)
 
             assert snapshot()["tasks"][0]["title"] == "需求一"
+            assert Path(snapshot()["cli"]).samefile(backend)
             cli("tasks", "submit", eid, "1", "--result", "已完成", "--proof", "待验收")
             assert snapshot()["tasks"][0]["state"] == "pending"
             assert snapshot()["files"][0]["name"] == "会议笔记.txt"
@@ -107,6 +134,16 @@ with tempfile.TemporaryDirectory(prefix="时夹 测试 ") as work:
             proc.stdin.close()
             assert proc.wait(timeout=4) == 0
     assert cli("meetings", "show", eid)["tasks"][0]["state"] == "pending"
+    report = temp / "验证报告.md"
+    report.write_text("离线验收记录")
+    cli("files", "add", eid, report, "--output")
+    version = cli("meetings", "show", eid)["version"]
+    accepted = cli(
+        "tasks", "update", eid, "1", "--state", "done",
+        "--opinion", "复核通过", "--version", version,
+    )
+    assert accepted["state"] == "done"
+    assert (meeting / "工作文档" / report.name).read_bytes() == report.read_bytes()
     subprocess.run(["codesign", "--verify", "--deep", "--strict", package], check=True)
     print(
         "PASS unpacked desktop · CLI · private service · persistence · shutdown · signature"

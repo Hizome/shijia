@@ -2,7 +2,35 @@
 
 用这份指南从一场会议找到原件、整理需求、去指定仓库开发，再把结果交回同一场会议。Codex 和其他本地 Agent 都可以直接使用文件系统和 `shijia` 命令行，无需打开日历窗口或配置模型 API。
 
-如果用户的任务是维护时夹源码，使用临时项目运行 [README 里的测试](README.md#测试)，不要为调试读取个人资料库。
+## 从 GitHub Release 安装的 App 开始
+
+**只装了 App 就能完成下文的操作。** 无需克隆仓库、编译、安装 Python 或启动额外服务。命令在安装时夹的 Mac 上运行，Agent 需要能访问本机文件并执行命令。
+
+1. 从 [GitHub Releases](https://github.com/Hizome/shijia/releases/latest) 下载文件名含 `macOS-arm64` 的应用 ZIP（Apple 芯片，macOS 13 及以上）。解压，将 `时夹.app` 放入「应用程序」或个人的「应用程序」文件夹。首次打开后，新建或打开项目。
+2. **只处理一场会议**时，选中会议，点「给 Codex 的指令」，选择「仅整理需求」「整理并开发」或「检查与验收」，复制给本地 Agent。指令中含会议目录、项目和会议 ID、当前工具路径及离线指南路径。核对路径后优先使用这份指令中的工具。
+3. **跨会议查询**时，从「文件」菜单分别复制「资料库路径」「命令行工具路径」和「AI 操作指南路径」给 Agent。应用退出后，内置工具仍可独立运行。升级或移动 App 后重新复制路径，旧会议里的路径可能已经失效。
+
+**Agent 收到 App 路径时**，按实际安装位置设置 `app`。如果已经拿到完整的工具路径，直接赋给 `cli`，跳过前两行。离线指南与工具在同一目录。
+
+```sh
+app="/Applications/时夹.app"   # 个人安装时用 app="$HOME/Applications/时夹.app"
+cli="$app/Contents/Resources/shijia"
+"$cli" projects --help
+cat "$(dirname "$cli")/AGENTS.md"
+```
+
+工具不可执行时先核对安装位置与权限，不要改动应用包。不要直接运行内部的 `shijia.py`、`entry.py` 或 `runtime/bin/python3`。收到会议路径时，可直接在同一 shell 中完成只读检查。将示例路径和 ID 换成实际值。
+
+```sh
+meeting="/实际路径/工作日历/会议文件夹"
+export SHIJIA_HOME="$(dirname "$meeting")"
+mid="替换为会议ID"
+"$cli" projects check && "$cli" meetings show "$mid"
+```
+
+如果 Agent 只能读文件，按第 2 节读取获准访问的资料并返回建议清单，明确说明没有写入。不要为了访问本地文件把整个项目上传到 GitHub。
+
+**从源码运行时**，在源码根目录执行 `cli="$PWD/shijia"`，然后沿用下文流程。维护时夹源码时，使用临时项目运行 [README 里的测试](https://github.com/Hizome/shijia#测试)，不要为调试读取个人资料库。
 
 ## 先确定用户要做到哪一步
 
@@ -17,10 +45,9 @@
 
 ## 1. 固定资料库，找到会议
 
-先确定可执行文件的绝对路径。桌面版可从「文件」菜单复制工具路径。源码版在源码根目录执行 `cli="$PWD/shijia"`。下文示例用桌面版默认位置。
+沿用上一步确认的 `cli`。已知资料库时执行以下命令。
 
 ```sh
-cli="$HOME/Applications/时夹.app/Contents/Resources/shijia"
 export SHIJIA_HOME="/实际路径/工作日历"
 "$cli" projects check
 ```

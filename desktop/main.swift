@@ -527,6 +527,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDele
     add(file, "在 Finder 中打开资料库", #selector(showLibrary), "O", self)
     add(file, "复制资料库路径", #selector(copyLibrary), "", self)
     add(file, "复制命令行工具路径", #selector(copyCLI), "", self)
+    add(file, "复制 AI 操作指南路径", #selector(copyGuide), "", self)
     file.addItem(.separator())
     add(file, "关闭窗口", #selector(NSWindow.performClose(_:)), "w")
     let edit = menu("编辑")
@@ -561,6 +562,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDele
   }
   @objc private func copyLibrary() { if let library { copy(library.path) } }
   @objc private func copyCLI() { copy(resources.appendingPathComponent("shijia").path) }
+  @objc private func copyGuide() { copy(resources.appendingPathComponent("AGENTS.md").path) }
   @objc private func showLibrary() { if let library { NSWorkspace.shared.open(library) } }
 
   func webView(

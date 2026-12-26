@@ -4,6 +4,8 @@
 
 ## macOS 桌面版
 
+从 [GitHub Releases](https://github.com/Hizome/shijia/releases/latest) 下载 macOS-arm64 应用 ZIP 并解压。若安装在 `/Applications`，下文命令中的 `~/Applications` 请改为 `/Applications`。在「文件」菜单点「复制 AI 操作指南路径」即可获得包内 `Contents/Resources/AGENTS.md` 的实际路径。会议里的「给 Codex 的指令」会一并提供指南和命令行工具路径。
+
 优先启动 `~/Applications/时夹.app`。双击或在 Spotlight 搜索“时夹”。适用于 Apple 芯片，构建目标 macOS 13 及以上。桌面版通过 AppKit 独立窗口承载 WebKit 日历，自带 Python 3.12 运行时。不启动外部浏览器，不需要 Homebrew、终端或系统 Python。后台服务仅监听本机随机端口，独立窗口持有临时会话凭证。关闭主窗口或按 ⌘Q 时一并退出。
 
 - ⌘N 新建事件，⌘1 返回日历，⌘O 打开项目，⇧⌘O 在 Finder 中打开项目目录。文件菜单还可复制资料库和命令行工具的路径。
