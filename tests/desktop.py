@@ -1,13 +1,13 @@
 """Verify the ZIP, native window, private service lifetime and standalone CLI."""
 
-from pathlib import Path
 import json
 import os
 import subprocess
 import tempfile
 import zipfile
-from urllib.request import Request, urlopen
+from pathlib import Path
 from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="时夹 测试 ") as work:
@@ -16,9 +16,7 @@ with tempfile.TemporaryDirectory(prefix="时夹 测试 ") as work:
     with zipfile.ZipFile(archive) as release:
         assert release.testzip() is None
         assert all(name.startswith("时夹.app/") for name in release.namelist())
-    subprocess.run(
-        ["ditto", "-x", "-k", archive, temp], check=True
-    )
+    subprocess.run(["ditto", "-x", "-k", archive, temp], check=True)
     package = temp / "时夹.app"
     subprocess.run(["codesign", "--verify", "--deep", "--strict", package], check=True)
     backend = package / "Contents/Resources/shijia"
@@ -81,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix="时夹 测试 ") as work:
     eid = record["id"]
     meeting = Path(record["path"])
     guide = (meeting / "AGENTS.md").read_text()
-    assert f'meetings show {eid}' in guide and "{cli}" not in guide
+    assert f"meetings show {eid}" in guide and "{cli}" not in guide
     # Follow the release instructions from a meeting with a different default project.
     read_steps = guide.split("```sh\n", 1)[1].split('"$cli" tasks add', 1)[0]
     output = subprocess.check_output(
@@ -139,10 +137,25 @@ with tempfile.TemporaryDirectory(prefix="时夹 测试 ") as work:
     cli("files", "add", eid, report, "--output")
     version = cli("meetings", "show", eid)["version"]
     accepted = cli(
-        "tasks", "update", eid, "1", "--state", "done",
-        "--opinion", "复核通过", "--version", version,
+        "tasks",
+        "update",
+        eid,
+        "1",
+        "--state",
+        "done",
+        "--opinion",
+        "复核通过",
+        "--version",
+        version,
     )
     assert accepted["state"] == "done"
+    cli("tasks", "update", eid, "1", "--importance", "5")
+    cli("files", "rate", eid, "原始资料", source.name, "--importance", "5")
+    cli("files", "note", eid, "桌面端规则", "--importance", "5")
+    matches = cli("meetings", "list", "--importance", "5")["events"][0]["matches"]
+    assert matches["tasks"][0]["state"] == "done"
+    assert len(matches["files"]) == 2
+    print("PASS bundled CLI · rated task, file and quick note")
     assert (meeting / "工作文档" / report.name).read_bytes() == report.read_bytes()
     subprocess.run(["codesign", "--verify", "--deep", "--strict", package], check=True)
     print(

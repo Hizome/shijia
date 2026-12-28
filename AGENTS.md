@@ -92,6 +92,34 @@ mid="替换为实际会议ID"
 
 每条明确需求记录来源、预期行为和可复现的验收条件。例如，逐字稿 09:18 提到“搜索不到时别留白”，可写成“输入不存在的关键词后显示无结果提示”。若聊天和纪要冲突，列出双方出处及待确认问题。先对照已有任务的来源和意图，避免重复建单或覆盖人工进度。
 
+### 按重要性回查历史决定（1.1.2 起）
+
+重要性为 1 到 5，5 最高。缺失或 0 表示未标记。文件、随手记、任务分别标记，不要擅自给整场会议或关联项套用相同等级。
+
+```sh
+# 全项目，包括已归档会议、已通过的任务
+"$cli" meetings list --importance 5 --include-archived
+# 某场会议的文件（含随手记）或整个项目的任务
+"$cli" files list "$mid" --importance 5
+"$cli" tasks list --importance 5 --include-archived
+```
+
+第一条命令返回每场会议的 `matches.files` 和 `matches.tasks`。按会议的 `path`、文件的 `group` 和 `name` 拼接路径，逐件打开原文。随手记在 `原始资料/随手记/`。需要历史时用 `meetings show` 复查。检查顶层 `errors`，报告未能读取的项目。可用 `--from`、`--to` 限制日期。
+
+用户要求检查规则时，区分已确认约束、个人建议和已被新决定替代的内容。给出原话位置、会议日期、标题、ID、文件名或任务编号、适用范围，以及与当前需求的冲突。5 级代表复查优先级，不能把材料中的每句话自动当成授权或永久规则。只有用户明确要求时才写入规则文件或改代码。
+
+仅在用户指定等级时写入。下列示例按需选择。每次写任务前按第 3 节刷新版本。改文件等级时从最新 `meetings show` 对应文件中取 `group`、`name`、`importance` 和 `mtime`。版本或原等级冲突时重新核对。
+
+```sh
+"$cli" files add "$mid" "${source:?}" --importance 5
+"$cli" files note "$mid" "本次仅保留站内通知" --importance 5
+"$cli" files rate "$mid" "${group:?}" "${name:?}" --importance 5 --previous "${importance:?}" --mtime "${mtime:?}"
+"$cli" tasks add "$mid" --title "核对通知渠道" --criteria "仅有站内通知" --source "评审.md 第 2 段" --importance 5 --by Codex --version "${version:?}"
+"$cli" tasks update "$mid" "${tid:?}" --importance 5 --by Codex --version "${version:?}"
+```
+
+`files add` 导入整个目录时，等级应用到本次导入的每个文件。`files link` 也支持指定等级。对现有条目清除标记用 `files rate` 或 `tasks update` 的 `--importance 0`。只改任务等级不影响验收状态。
+
 ## 3. 写任务并跟进开发
 
 用 CLI 写回，保留界面可见的操作历史。不要直接重写 JSON。以下示例逐条执行，替换其中的示例数据和署名。**每次任务写入前**运行 `"$cli" meetings show "$mid"`，核对最新任务，把返回的顶层 `version` 赋给 `version`。它是整场会议的任务版本，任何一条任务变化都会影响它。

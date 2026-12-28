@@ -112,13 +112,14 @@ async function api(url, body) {
   if (!r.ok) throw Error(await r.json());
   return r.json();
 }
-async function upload(base, file, group = "原始资料") {
+async function upload(base, file, group = "原始资料", level = 0) {
   const r = await fetch(
     base +
       "import/" +
       encodeURIComponent(group) +
       "/" +
-      encodeURIComponent(importName(file)),
+      encodeURIComponent(importName(file)) +
+      (level ? "?importance=" + level : ""),
     { method: "POST", headers: { "X-Shijia": "local" }, body: file },
   );
   if (!r.ok) throw Error(await r.json());
@@ -177,4 +178,68 @@ async function droppedFiles(data) {
   }
   for (const entry of entries) await visit(entry);
   return result;
+}
+
+// Zero represents the absence of a rating, never a sixth level.
+function importanceOptions(value = 0, clear = "未标记", caption = "重要性") {
+  return `<div class="mark-options" role="group" aria-label="重要性" data-value="${value}">
+    ${caption ? `<span>${caption}</span>` : ""}
+    ${[1, 2, 3, 4, 5, 0].map((n) =>
+      `<button type="button" data-level="${n}" aria-pressed="${n === value}"
+        title="${n ? "重要性 " + n : clear}">${n || clear}</button>`
+    ).join("")}</div>`;
+}
+function bindOptions(group, changed) {
+  group.onclick = (event) => {
+    const button = event.target.closest("button[data-level]");
+    if (!button || button.disabled) return;
+    group.dataset.value = button.dataset.level;
+    for (const b of group.querySelectorAll("button"))
+      b.setAttribute("aria-pressed", String(b === button));
+    changed?.(Number(group.dataset.value));
+  };
+}
+function markButton(item, index) {
+  const level = item.importance || 0;
+  const title = "重要性 · " + (item.title || item.name) + " · " + (level || "未标记");
+  return `<button type="button" class="mark" data-level="${level}"
+    data-${item.group ? "rate-file" : "rate-task"}="${index}" aria-haspopup="dialog"
+    aria-label="${esc(title)}" title="${esc(title)}">${level || "标记"}</button>`;
+}
+
+function bindMarks(container, data, refresh, canEdit) {
+  container.onclick = (e) => {
+    const button = e.target.closest("button.mark");
+    if (!button || (canEdit && !canEdit())) return;
+    const isFile = button.hasAttribute("data-rate-file");
+    const item = isFile ? data.files[button.dataset.rateFile] : data.tasks[button.dataset.rateTask];
+    const currentLevel = item.importance || 0;
+    const modal = document.createElement("dialog");
+    modal.className = "rating";
+    modal.setAttribute("aria-label", "设置重要性");
+    modal.innerHTML = `<header><strong>设置重要性</strong><button aria-label="关闭">×</button></header>
+      <p>${esc(isFile ? item.name : item.title)}</p>
+      <small>1 最低，5 最高 · 选择后立即保存</small>
+      ${importanceOptions(currentLevel, "清除", "")}`;
+    document.body.append(modal);
+    modal.onclose = () => modal.remove();
+    modal.querySelector("header button").onclick = () => modal.close();
+    bindOptions(modal.querySelector(".mark-options"), async (level) => {
+      if (level === currentLevel) return modal.close();
+      for (const b of modal.querySelectorAll("button")) b.disabled = true;
+      const body = isFile
+        ? { group: item.group, name: item.name, previous: currentLevel, mtime: item.mtime }
+        : { task: item.id, version: data.version };
+      try {
+        await api(eventPath(data.event.id) + "importance", { ...body, importance: level });
+        toast(level ? "已标为 " + level + " 级" : "已清除重要性");
+      } catch (err) {
+        toast("未保存 · " + err.message);
+      } finally {
+        modal.close();
+        await refresh();
+      }
+    });
+    modal.showModal();
+  };
 }

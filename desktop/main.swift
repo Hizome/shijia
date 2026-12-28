@@ -751,9 +751,10 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDele
           const input=document.querySelector('#quickNote');
           input.value='评审链接 https://example.org/review';
           input.dispatchEvent(new Event('input'));
+          document.querySelector('#noteForm [data-level="5"]').click();
           await document.querySelector('#noteForm').onsubmit(new Event('submit'));
           const saved=await api(path+'meeting');
-          if(!saved.files.some(isQuickNote) || document.querySelector('#quickNote').value)
+          if(!saved.files.some(f=>isQuickNote(f) && f.importance===5) || document.querySelector('#quickNote').value)
             throw Error('Sidebar note was not saved');
           return true;
       """, arguments: [:], in: nil, in: .page

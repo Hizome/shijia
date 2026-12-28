@@ -1,0 +1,84 @@
+/* Each value carries a number as well as a colour. */
+[data-level="1"] { --mark: #53647b; --wash: #edf1f6; }
+[data-level="2"] { --mark: #087958; --wash: #e2f7ec; }
+[data-level="3"] { --mark: #2257c7; --wash: #e6efff; }
+[data-level="4"] { --mark: #a64b06; --wash: #fff0d6; }
+[data-level="5"] { --mark: #be2846; --wash: #ffe6eb; }
+[data-level="0"] { --mark: #69798f; --wash: #fff; }
+
+.rated {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px;
+}
+.rated + .rated { border-top: 1px solid #eff2f7; }
+.rated .task { padding-right: 6px; gap: 8px; }
+.rated .pick > span:first-of-type { min-width: 0; }
+#items .rated { padding-right: 10px; }
+button.mark, #noteList button.mark, .mark-options button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  height: 26px;
+  min-width: 26px;
+  font-size: 13px;
+  font-weight: 650;
+  gap: 3px;
+  border-radius: 7px;
+  background: var(--wash);
+  color: var(--mark);
+  border: 1px solid transparent;
+}
+button.mark[data-level="0"], #noteList button.mark[data-level="0"],
+.mark-options button[data-level="0"] {
+  border-color: #dce3ed;
+  font-size: 12px;
+  font-weight: 500;
+}
+button.mark:hover, #noteList button.mark:hover, .mark-options button:hover {
+  border-color: var(--mark);
+}
+.mark-options button[aria-pressed=true]:not([data-level="0"]) {
+  background: var(--mark);
+  color: white;
+}
+.mark-options button[aria-pressed=true][data-level="0"] {
+  background: #edf1f6;
+  border-color: #9eacbd;
+}
+.mark-options {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.mark-options > span { margin-right: 4px; }
+#noteForm .mark-options { margin: 6px 0 10px; gap: 4px; }
+#noteForm .mark-options > span { font-size: 12px; color: var(--mute); }
+#noteForm .mark-options button { min-width: 24px; height: 24px; }
+dialog.rating {
+  width: min(370px, 92vw);
+  padding: 20px;
+  border: none;
+  border-radius: 15px;
+  color: inherit;
+}
+.rating header {
+  display: flex;
+  background: none;
+  height: auto;
+  padding: 0;
+  border: 0;
+  align-items: center;
+  justify-content: space-between;
+}
+.rating header button { padding: 4px 8px; }
+.rating .mark-options { gap: 7px; margin-bottom: 5px; }
+.rating .mark-options button { flex: 1; height: 36px; font-size: 15px; }
+.rating .mark-options button[data-level="0"] { flex: 1.5; }
+.rating p { margin: 10px 0; overflow-wrap: anywhere; }
+.rating small { color: var(--mute); font-size: 12px; }

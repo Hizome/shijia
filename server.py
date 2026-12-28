@@ -1,13 +1,14 @@
 """Loopback HTTP interface. Only named assets and meeting files are served."""
 
-import re
 import hashlib
 import json
+import re
 import subprocess
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import unquote, urlsplit, parse_qs, quote
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+
 import library as lib
 import projects
 
@@ -123,6 +124,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/shared.js",
                 "/detail.js",
                 "/detail.css",
+                "/importance.css",
             ):
                 asset = WEB / (path[1:] or "index.html")
                 return self.send(
@@ -157,6 +159,9 @@ class Handler(BaseHTTPRequestHandler):
                         params.get("from"),
                         params.get("to"),
                         params.get("q", ""),
+                        importance=int(params["importance"])
+                        if "importance" in params
+                        else None,
                     )
                 )
         if post and path == "/events":
@@ -169,6 +174,32 @@ class Handler(BaseHTTPRequestHandler):
         if post:
             if action == "event":
                 return self.send(lib.save_event(body(), eid))
+            if action == "importance":
+                data = body()
+                if "task" in data:
+                    if not data.get("version"):
+                        raise ValueError("请先读取最新任务版本")
+                    return self.send(
+                        lib.change(
+                            eid,
+                            {
+                                "by": "我",
+                                "version": data["version"],
+                                "importance": data["importance"],
+                            },
+                            data["task"],
+                        )
+                    )
+                return self.send(
+                    lib.rate_file(
+                        folder,
+                        data["group"],
+                        data["name"],
+                        data["importance"],
+                        previous=data["previous"],
+                        mtime=data["mtime"],
+                    )
+                )
             if action == "tasks":
                 data = body()
                 with lib.lock():
@@ -177,7 +208,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(result)
             if action.startswith("import/"):
                 group, name = map(unquote, action.split("/", 2)[1:])
-                return self.send(lib.put(folder, group, name, self.rfile, length))
+                level = int(params["importance"]) if "importance" in params else None
+                return self.send(
+                    lib.put(folder, group, name, self.rfile, length, level)
+                )
             if action == "reference":
                 return self.send(lib.reference(folder, body()["path"]))
             if action == "reveal":

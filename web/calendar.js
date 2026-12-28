@@ -455,14 +455,20 @@ function frameEvent(e) {
   }
 }
 const savingNotes = new Set();
-function setupNotes(d, notes) {
+function setupNotes(d, notes, visibleCount) {
   const id = d.event.id;
   const key = "quickNote:" + d.workspace.id + ":" + id;
   const form = $("#noteForm");
   const input = $("#quickNote");
   const button = $("#addNote");
+  const levelKey = key + ":importance";
+  const level = Number(sessionStorage.getItem(levelKey)) || 0;
+  input.insertAdjacentHTML("afterend", importanceOptions(level));
+  const options = form.querySelector(".mark-options");
+  bindOptions(options, (value) => sessionStorage.setItem(levelKey, value));
   const sync = () => {
     input.readOnly = savingNotes.has(key);
+    for (const b of options.querySelectorAll("button")) b.disabled = input.readOnly;
     button.disabled = input.readOnly || !input.value.trim();
   };
   input.value = sessionStorage.getItem(key) || "";
@@ -491,7 +497,8 @@ function setupNotes(d, notes) {
       const name = `${ymd(now)}_${time}_${ms}_${crypto.randomUUID().slice(0, 8)}.txt`;
       const file = new File([input.value], name, { type: "text/plain" });
       file.entryPath = "随手记/" + name;
-      await upload(eventPath(id), file);
+      await upload(eventPath(id), file, "原始资料", Number(options.dataset.value));
+      sessionStorage.removeItem(levelKey);
       sessionStorage.removeItem(key);
       saved = true;
     } catch (err) {
@@ -517,8 +524,8 @@ function setupNotes(d, notes) {
       const row = document.createElement("article");
       const [date, time] = f.name.split("/")[1].split("_");
       row.innerHTML = `<div class="between"><small>${date.slice(5)} ${time.slice(0, 2)}:${time.slice(2, 4)}</small>
-        <div><button type="button" aria-label="复制随手记" disabled>${icon("copy")}</button><button type="button">查看</button></div></div><p>读取中…</p>`;
-      const [copyNote, view] = row.querySelectorAll("button");
+        <div>${markButton(f, d.files.indexOf(f))}<button type="button" aria-label="复制随手记" disabled>${icon("copy")}</button><button type="button">查看</button></div></div><p>读取中…</p>`;
+      const [copyNote, view] = row.querySelectorAll("button:not(.mark)");
       const body = row.querySelector("p");
       view.onclick = () => openDetail(0, f.group + "/" + f.name);
       list.append(row);
@@ -540,7 +547,9 @@ function setupNotes(d, notes) {
     more.textContent = "显示更早的随手记（" + (notes.length - shown) + "）";
   };
   more.onclick = showMore;
-  showMore();
+  do {
+    showMore();
+  } while (shown < visibleCount && shown < notes.length);
 }
 async function select(id, quiet = false) {
   selected = id;
@@ -572,6 +581,7 @@ async function select(id, quiet = false) {
       return;
     const active = detail?.event.id === id && document.activeElement === $("#quickNote")
       ? document.activeElement : null;
+    const visibleCount = detail?.event.id === id ? $("#noteList")?.childElementCount : 0;
     detail = d;
     const notes = d.files.filter(isQuickNote).sort((a, b) => b.name.localeCompare(a.name));
     const files = d.files.filter((f) => !isQuickNote(f));
@@ -590,14 +600,15 @@ async function select(id, quiet = false) {
  </form>
  <div id="noteList"></div><button id="moreNotes" hidden></button>
  <h3>会议文件　<small>${files.length} 份</small></h3>
- ${files.map((f, i) => `<button class="pick" data-file="${i}">${icon("file", f.group === "原始资料" ? "#4079ed" : "#0c957b")}${esc(f.name)}<span class="tail">${sizeLabel(f.size)}</span></button>`).join("")}
+ ${files.map((f, i) => `<div class="rated"><button class="pick" data-file="${i}">${icon("file", f.group === "原始资料" ? "#4079ed" : "#0c957b")}${esc(f.name)}<span class="tail">${sizeLabel(f.size)}</span></button>${markButton(f, d.files.indexOf(f))}</div>`).join("")}
  <button class="drop" onclick="$('#picker').click()">＋ 选择或拖入资料<br>也可直接粘贴截图和文字</button><input id="picker" hidden multiple type="file">
  <div class="between"><h3>任务与验收</h3><button onclick="openDetail(1)">管理 ›</button></div>
- ${d.tasks.map((t) => `<button class="pick" onclick="openDetail(1,'',${t.id})">${icon(t.state, states[t.state][1])}${esc(t.title)}<small class="tail">${formats[t.state]}</small></button>`).join("") || "<small>暂无任务，可手动添加或由外部 Agent 写入。</small>"}
+ ${d.tasks.map((t, i) => `<div class="rated"><button class="pick" onclick="openDetail(1,'',${t.id})">${icon(t.state, states[t.state][1])}${esc(t.title)}<small class="tail">${formats[t.state]}</small></button>${markButton(t, i)}</div>`).join("") || "<small>暂无任务，可手动添加或由外部 Agent 写入。</small>"}
  <div class="divider"></div>
  <button id="path" class="border wide">${icon("copy")}复制会议路径</button>
  <button class="primary wide" onclick="openDetail(3)">给 Codex 的指令</button>`;
-    setupNotes(d, notes);
+    setupNotes(d, notes, visibleCount);
+    bindMarks(inspector, d, () => selected === id && select(id, true));
     if (active) {
       const input = $("#quickNote");
       input.focus({ preventScroll: true });
@@ -662,9 +673,12 @@ document.addEventListener("paste", (e) => {
 function search(archive = false) {
   modal(
     archive ? "已归档事件" : "搜索所有日期",
-    '<input id="query" style="margin-top:16px" autofocus placeholder="事件、项目、文件名、正文、任务或备注"><div id="results"></div>',
+    '<input id="query" style="margin-top:16px" autofocus placeholder="事件、项目、文件名、正文、任务或备注">' +
+      importanceOptions(0, "全部") + '<div id="results"></div>',
   );
   const el = $("#query");
+  const levels = dialog.querySelector(".mark-options");
+  bindOptions(levels, () => run());
   let seq = 0;
   async function run() {
     const q = ++seq;
@@ -674,6 +688,7 @@ function search(archive = false) {
           new URLSearchParams({
             archive: archive ? "1" : "0",
             q: el.value.trim(),
+            importance: Number(levels.dataset.value) || "",
           }),
       );
       if (q !== seq || el !== $("#query")) return;
@@ -682,7 +697,7 @@ function search(archive = false) {
           .reverse()
           .map(
             (e) =>
-              `<button class="pick" data-key="${e.id}"><span><b>${esc(e.title)}</b><br><small>${esc(calendarName(e.calendar))} · ${label(e)}${e.match ? " · " + esc(e.match) : ""}</small></span><span class="tail">${archive ? "恢复" : formats[e.status]}</span></button>`,
+              `<button class="pick" data-key="${e.id}"><span><b>${esc(e.title)}</b><br><small>${esc(calendarName(e.calendar))} · ${label(e)}${e.match ? " · " + esc(e.match) : ""}</small>${e.matches ? `<br><small>${esc([...e.matches.tasks.map((t) => t.title), ...e.matches.files.map((f) => f.name)].join(" · "))}</small>` : ""}</span><span class="tail">${archive ? "恢复" : formats[e.status]}</span></button>`,
           )
           .join("") || '<p class="sub">没有匹配的事件</p>';
       $("#results")
@@ -796,7 +811,7 @@ document
   .querySelectorAll("[data-mode]")
   .forEach((b) => (b.onclick = () => navigate(focusDate, b.dataset.mode)));
 document.onkeydown = (e) => {
-  if (dialog.open) return;
+  if (dialog.open || $("dialog.rating[open]")) return;
   if (e.key === "Escape") {
     cancelDrag();
     select("");

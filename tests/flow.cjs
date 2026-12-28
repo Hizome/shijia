@@ -95,7 +95,7 @@ const server = child.spawn("python3", [path.join(root, "shijia.py"), "serve"], {
     await field("内容").fill("未解决事项");
     await btn("保存文档");
     await text("未解决事项");
-    await p.getByRole("button", { name: /逐字稿.txt/ }).click();
+    await p.getByRole("button", { name: /^逐字稿\.txt/ }).click();
     await text("09:12 请添加搜索框");
     await btn("从文件新建任务");
     await field("任务名称").fill("添加搜索框");

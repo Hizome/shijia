@@ -82,7 +82,7 @@ class CalendarTests(unittest.TestCase):
             list(range(1, 21)),
         )
         with self.assertRaises(ValueError):
-            lib.change(self.eid, dict(state="pending"), 1)
+            lib.change(self.eid, {"state": "pending"}, 1)
         self.assertEqual(lib.read_tasks(self.folder)["tasks"][0]["state"], "todo")
 
     def test_no_overwrite_and_bad_paths(self):
@@ -117,6 +117,110 @@ class CalendarTests(unittest.TestCase):
         ref = self.cli("files", "link", self.eid, str(tree))
         self.assertIn(str(tree), Path(ref["path"]).read_text())
         self.assertEqual(len(list(lib.files(self.folder))), 2)
+
+    def test_importance_roundtrip_and_archive(self):
+        item = self.root / "需求.txt"
+        item.write_text("保留原始资料")
+        self.cli("files", "add", self.eid, item, "--importance", "5")
+        self.cli("files", "add", self.eid, item, "--output", "--importance", "2")
+        self.cli("files", "note", self.eid, "不要添加推送", "--importance", "5")
+        self.cli("files", "link", self.eid, item, "--importance", "4")
+        self.cli("tasks", "add", self.eid, "--title", "保留入口", "--importance", "5")
+        other = self.create(title="普通会议")
+        self.cli("tasks", "add", other["id"], "--title", "低", "--importance", "1")
+        self.assertEqual(
+            len(self.cli("tasks", "list", "--importance", "5")["tasks"]), 1
+        )
+        self.assertEqual(
+            len(self.cli("files", "list", self.eid, "--importance", "5")["files"]), 2
+        )
+        self.cli("meetings", "update", self.eid, "--archived")
+        self.assertEqual(
+            self.cli("meetings", "list", "--importance", "5")["events"], []
+        )
+        package = self.root / "导出.shijia.zip"
+        self.cli("projects", "export", package)
+        restored = self.root / "复核"
+        self.cli("projects", "import", package, restored)
+        lib.BASE = restored
+        events = self.cli(
+            "meetings", "list", "--importance", "5", "--include-archived"
+        )["events"]
+        self.assertEqual([e["id"] for e in events], [self.eid])
+        matches = events[0]["matches"]
+        self.assertEqual([t["title"] for t in matches["tasks"]], ["保留入口"])
+        self.assertEqual(len(matches["files"]), 2)
+        self.assertEqual(
+            {
+                (Path(events[0]["path"]) / f["group"] / f["name"]).read_text()
+                for f in matches["files"]
+            },
+            {"不要添加推送", "保留原始资料"},
+        )
+
+    def test_importance_conflict_and_clear(self):
+        source = self.root / "规则.txt"
+        source.write_text("不自动提交")
+        self.cli("files", "add", self.eid, source)
+        f = lib.snapshot(self.folder)["files"][0]
+        self.assertEqual(f["importance"], 0)
+        self.cli(
+            "files",
+            "rate",
+            self.eid,
+            f["group"],
+            f["name"],
+            "--importance",
+            "5",
+            "--previous",
+            "0",
+            "--mtime",
+            f["mtime"],
+        )
+        with self.assertRaises(lib.Conflict):
+            lib.rate_file(self.folder, f["group"], f["name"], 4, previous=0)
+        with self.assertRaises(lib.Conflict):
+            lib.rate_file(self.folder, f["group"], f["name"], 4, mtime="1")
+        for value in (True, -1, 6, 1.5, "5"):
+            with self.assertRaises(ValueError):
+                lib.rate_file(self.folder, f["group"], f["name"], value)
+            with self.assertRaises(ValueError):
+                lib.change(self.eid, {"title": "异常", "importance": value})
+        self.assertEqual(lib.snapshot(self.folder)["files"][0]["importance"], 5)
+        self.assertEqual(lib.snapshot(self.folder)["files"][0]["mtime"], f["mtime"])
+        self.cli("files", "rate", self.eid, f["group"], f["name"], "--importance", "0")
+        self.assertEqual(lib.snapshot(self.folder)["files"][0]["importance"], 0)
+        self.assertEqual(source.read_text(), "不自动提交")
+
+    def test_importance_does_not_reopen_tasks(self):
+        self.cli("tasks", "add", self.eid, "--title", "复核", "--criteria", "确认")
+        self.cli(
+            "tasks", "submit", self.eid, "1", "--by", "开发者", "--result", "已检查"
+        )
+        snapshot = lib.snapshot(self.folder)
+        t = self.cli(
+            "tasks",
+            "update",
+            self.eid,
+            "1",
+            "--importance",
+            "4",
+            "--version",
+            snapshot["version"],
+        )
+        self.assertEqual((t["state"], t["submitter"]), ("pending", "开发者"))
+        with self.assertRaises(lib.Conflict):
+            lib.change(self.eid, {"importance": 5, "version": snapshot["version"]}, 1)
+        self.cli(
+            "tasks", "update", self.eid, "1", "--state", "done", "--opinion", "通过"
+        )
+        t = self.cli("tasks", "update", self.eid, "1", "--importance", "5")
+        self.assertEqual(
+            (t["state"], t["opinion"], t["importance"]), ("done", "通过", 5)
+        )
+        t = self.cli("tasks", "update", self.eid, "1", "--importance", "0")
+        self.assertNotIn("importance", t)
+        self.assertEqual(t["state"], "done")
 
     def test_http_files(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

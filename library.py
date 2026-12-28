@@ -3,17 +3,18 @@
 import datetime as dt
 import fcntl
 import hashlib
-import projects
+import io
 import json
 import os
 import re
-import io
 import tempfile
-import uuid
 import threading
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
+
+import projects
 
 ROOT = Path(__file__).resolve().parent
 BASE = Path(os.environ.get("SHIJIA_HOME", ROOT / "资料库")).expanduser().resolve()
@@ -107,12 +108,57 @@ def file_path(folder, group, name):
     return path
 
 
-def put(folder, group, name, stream, length):
+def check_importance(value):
+    if type(value) is not int or not 1 <= value <= 5:
+        raise ValueError("重要性应为 1 到 5 的整数")
+    return value
+
+
+def _save_file_rating(folder, event, key, level):
+    """Called under the project lock. Keys are relative to the meeting."""
+    ratings = event.setdefault("fileImportance", {})
+    if level:
+        ratings[key] = level
+    else:
+        ratings.pop(key, None)
+    event["revision"] += 1
+    event["updated"] = now()
+    atomic(folder / META, encode(event))
+
+
+def rate_file(folder, group, name, importance, *, previous=None, mtime=None):
+    """Zero removes a mark. Only update metadata, never rewrite the source."""
+    if type(importance) is not int or importance != 0:
+        check_importance(importance)
+    with lock():
+        target = file_path(folder, group, name)
+        event = metadata(folder)
+        key = group + "/" + name
+        old = event.get("fileImportance", {}).get(key, 0)
+        if (previous is not None and previous != old) or (
+            mtime is not None and str(target.stat().st_mtime_ns) != mtime
+        ):
+            raise Conflict("文件或重要性已变化，请刷新后重试")
+        if old != importance:
+            _save_file_rating(folder, event, key, importance)
+            projects.note(
+                folder.parent,
+                "修改文件重要性",
+                f"{key} · {old or '未标记'} → {importance or '未标记'}",
+                event["id"],
+                os.environ.get("SHIJIA_ACTOR", "我"),
+            )
+        return {"group": group, "name": name, "importance": importance}
+
+
+def put(folder, group, name, stream, length, importance=None):
     """Stream a copy to the same volume; never replace an existing file."""
     target = nested(folder, group, name, create=True)
     base = target.parent
     if length < 0:
         raise ValueError("文件长度有误")
+    if importance is not None:
+        check_importance(importance)
     with tempfile.NamedTemporaryFile(dir=base, prefix=".import-") as f:
         while length:
             block = stream.read(min(length, 1024 * 1024))
@@ -122,18 +168,29 @@ def put(folder, group, name, stream, length):
             length -= len(block)
         f.flush()
         os.fsync(f.fileno())
-        os.link(f.name, target)
+        # A file re-imported at a previously deleted path starts unmarked.
+        with lock():
+            event = metadata(folder)
+            key = group + "/" + name
+            os.link(f.name, target)
+            if importance or key in event.get("fileImportance", {}):
+                try:
+                    _save_file_rating(folder, event, key, importance)
+                except OSError:
+                    if target.samefile(f.name):
+                        target.unlink()
+                    raise
     projects.note(
         folder.parent,
         "导入资料" if group == SOURCES else "写入工作文档",
-        group + "/" + name,
-        metadata(folder)["id"],
+        key + (f" · 重要性 {importance}" if importance else ""),
+        event["id"],
         os.environ.get("SHIJIA_ACTOR", "我"),
     )
     return str(target)
 
 
-def reference(folder, path):
+def reference(folder, path, importance=None):
     target = Path(path).expanduser()
     if not target.is_absolute() or not target.name or "\n" in path:
         raise ValueError("请填写本地文件或目录的绝对路径")
@@ -145,11 +202,17 @@ def reference(folder, path):
         + "\n\n保留在原位置，未复制内容。移动后请重新关联。\n"
     ).encode()
     return put(
-        folder, SOURCES, target.name + ".引用.md", io.BytesIO(content), len(content)
+        folder,
+        SOURCES,
+        target.name + ".引用.md",
+        io.BytesIO(content),
+        len(content),
+        importance,
     )
 
 
-def files(folder, tracked=None):
+def files(folder, tracked=None, event=None):
+    ratings = (event or metadata(folder)).get("fileImportance", {})
     for group in GROUPS:
         root = group_path(folder, group)
         for base, dirs, names in os.walk(root, followlinks=False):
@@ -161,12 +224,14 @@ def files(folder, tracked=None):
                 if name.startswith(".") or p.is_symlink() or not p.is_file():
                     continue
                 stat = p.stat()
-                yield dict(
-                    group=group,
-                    name=str(p.relative_to(root)),
-                    size=stat.st_size,
-                    mtime=str(stat.st_mtime_ns),
-                )
+                relative = str(p.relative_to(root))
+                yield {
+                    "group": group,
+                    "name": relative,
+                    "importance": ratings.get(group + "/" + relative, 0),
+                    "size": stat.st_size,
+                    "mtime": str(stat.st_mtime_ns),
+                }
 
 
 def search_content(folder, docs, term):
@@ -194,9 +259,8 @@ def folders():
                 not path.name.startswith(".")
                 and not path.is_symlink()
                 and path.is_dir()
-            ):
-                if (path / META).exists() or re.search(r"_[a-f0-9]{12}$", path.name):
-                    yield path
+            ) and ((path / META).exists() or re.search(r"_[a-f0-9]{12}$", path.name)):
+                yield path
 
 
 def find(eid):
@@ -209,6 +273,11 @@ def find(eid):
 
 
 def validate(event):
+    ratings = event.get("fileImportance", {})
+    if not isinstance(ratings, dict):
+        raise TypeError("文件重要性格式有误")
+    for level in ratings.values():
+        check_importance(level)
     if not all(isinstance(event[k], str) for k in FIELDS if k != "archived"):
         raise ValueError("事件字段必须是文字")
     if type(event["archived"]) is not bool:
@@ -251,16 +320,16 @@ def save_event(data, eid=None):
                 raise Conflict("事件已更改，请刷新后重试")
         else:
             eid = uuid.uuid4().hex[:12]
-            event = dict(
-                id=eid,
-                project="",
-                calendar="main",
-                kind="会议",
-                notes="",
-                archived=False,
-                revision=0,
-                created=now(),
-            )
+            event = {
+                "id": eid,
+                "project": "",
+                "calendar": "main",
+                "kind": "会议",
+                "notes": "",
+                "archived": False,
+                "revision": 0,
+                "created": now(),
+            }
         event.update({k: data[k] for k in FIELDS if k in data})
         event["title"] = event["title"].strip()
         event["revision"] += 1
@@ -282,13 +351,9 @@ def save_event(data, eid=None):
                 staging.mkdir()
                 for group in GROUPS:
                     (staging / group).mkdir()
-                atomic(staging / TASKS, encode(dict(tasks=[], logs=[])))
+                atomic(staging / TASKS, encode({"tasks": [], "logs": []}))
                 atomic(staging / META, encode(event))
-                guide = (
-                    (ROOT / "meeting-guide.md")
-                    .read_text()
-                    .replace("{id}", eid)
-                )
+                guide = (ROOT / "meeting-guide.md").read_text().replace("{id}", eid)
                 atomic(staging / "AGENTS.md", guide.encode())
                 staging.rename(folder)
         else:
@@ -313,12 +378,18 @@ def save_event(data, eid=None):
 def check(tasks, logs):
     ids = set()
     if not isinstance(tasks, list) or not isinstance(logs, list):
-        raise ValueError("无效的任务文件")
+        raise TypeError("无效的任务文件")
     for t in tasks:
         if type(t.get("id")) is not int or t["id"] in ids or t["id"] < 1:
             raise ValueError("任务编号无效")
         ids.add(t["id"])
-        if any(not isinstance(v, str) for k, v in t.items() if k != "id"):
+        if "importance" in t:
+            check_importance(t["importance"])
+        if any(
+            not isinstance(v, str)
+            for k, v in t.items()
+            if k not in ("id", "importance")
+        ):
             raise ValueError("任务字段须为文字")
         if not t["title"].strip() or not t["owner"].strip() or t["state"] not in STATES:
             raise ValueError("任务字段有误")
@@ -342,17 +413,21 @@ def read_tasks(folder):
         raise ValueError("任务清单不可为链接")
     raw = (folder / TASKS).read_bytes()
     d = json.loads(raw)
+    for t in d["tasks"]:
+        if t.get("importance") in ("1", "2", "3", "4", "5"):
+            t["importance"] = int(t["importance"])
     check(d["tasks"], d["logs"])
     d["version"] = hashlib.sha256(raw).hexdigest()
     return d
 
 
 def snapshot(folder):
+    event = metadata(folder)
     return dict(
         read_tasks(folder),
-        event=metadata(folder),
+        event=event,
         workspace=projects.read(),
-        files=list(files(folder)),
+        files=list(files(folder, event=event)),
         path=str(folder),
         cli=CLI,
     )
@@ -367,7 +442,12 @@ def commit(folder, body):
         raise ValueError("不能覆盖既有记录")
     if not {t["id"] for t in d["tasks"]}.issubset({t["id"] for t in body["tasks"]}):
         raise ValueError("不能覆盖既有任务")
-    atomic(folder / TASKS, encode(dict(tasks=body["tasks"], logs=body["logs"])))
+    # Keep the on-disk string fields readable by older versions of 时夹.
+    tasks = [
+        dict(t, importance=str(t["importance"])) if "importance" in t else t
+        for t in body["tasks"]
+    ]
+    atomic(folder / TASKS, encode({"tasks": tasks, "logs": body["logs"]}))
 
 
 def change(eid, data, tid=None):
@@ -377,13 +457,32 @@ def change(eid, data, tid=None):
         if data.get("version") and data["version"] != d["version"]:
             raise Conflict("版本已更新，请重新读取")
         by = data.get("by") or "Agent"
-        if tid is None:
-            t = dict(
-                id=max([t["id"] for t in d["tasks"]] + [0]) + 1,
-                origin=by,
-                state="todo",
-                owner=data.get("owner") or by,
+        level = data.get("importance")
+        mark_only = (
+            level is not None
+            and tid is not None
+            and all(
+                data.get(k) is None
+                for k in (
+                    "title",
+                    "source",
+                    "criteria",
+                    "owner",
+                    "progress",
+                    "proof",
+                    "result",
+                    "state",
+                    "opinion",
+                )
             )
+        )
+        if tid is None:
+            t = {
+                "id": max([t["id"] for t in d["tasks"]] + [0]) + 1,
+                "origin": by,
+                "state": "todo",
+                "owner": data.get("owner") or by,
+            }
             d["tasks"].append(t)
             action = "创建任务"
         else:
@@ -391,10 +490,17 @@ def change(eid, data, tid=None):
             if not t:
                 raise ValueError("任务不存在")
             action = "更新任务"
-            if t["state"] == "done" and data.get("state") != "doing":
+            if not mark_only and t["state"] == "done" and data.get("state") != "doing":
                 raise ValueError("已通过的任务需先用 doing 重新打开")
-            if t["state"] == "pending" and not data.get("state"):
+            if not mark_only and t["state"] == "pending" and not data.get("state"):
                 t["state"] = "doing"
+        if level is not None:
+            if type(level) is int and level == 0:
+                t.pop("importance", None)
+            else:
+                t["importance"] = check_importance(level)
+            if mark_only:
+                action = "修改任务重要性"
         if data.get("state") == "back" and not (data.get("opinion") or "").strip():
             raise ValueError("请写明退回意见")
         if data.get("state") == "done":
@@ -414,7 +520,7 @@ def change(eid, data, tid=None):
         ):
             if data.get(key) is not None:
                 t[key] = data[key]
-        if t["state"] == "pending":
+        if t["state"] == "pending" and not mark_only:
             t["submitter"] = by
         note = " · ".join(
             t[k]
@@ -429,6 +535,8 @@ def change(eid, data, tid=None):
             )
             if t.get(k)
         )
+        if level is not None:
+            note += f" · 重要性 {level or '未标记'}"
         d["logs"].insert(0, [now(), by, t["title"], action, note])
         commit(folder, d)
         return t
@@ -458,8 +566,16 @@ class CalendarIndex:
 
 
 def catalogue(
-    archived=None, start=None, end=None, query="", include_tasks=False, cache=None
+    archived=None,
+    start=None,
+    end=None,
+    query="",
+    include_tasks=False,
+    cache=None,
+    importance=None,
 ):
+    if importance is not None:
+        check_importance(importance)
     started = time.time_ns()
     items, errors = [], []
     for folder in folders():
@@ -490,20 +606,29 @@ def catalogue(
             d = read_tasks(folder)
             tasks = d["tasks"]
             nested_dirs = []
-            docs = list(files(folder, nested_dirs if cache is not None else None))
+            docs = list(files(folder, nested_dirs if cache is not None else None, e))
+            e.pop("fileImportance", None)
+            matching_files, matching_tasks = docs, tasks
+            if importance is not None:
+                matching_files = [f for f in docs if f["importance"] == importance]
+                matching_tasks = [t for t in tasks if t.get("importance") == importance]
+                if not matching_files and not matching_tasks:
+                    continue
             if (
                 query
                 and query.casefold()
                 not in " ".join(
                     [str(v) for v in e.values()]
-                    + [str(v) for t in tasks for v in t.values()]
-                    + [f["name"] for f in docs]
+                    + [str(v) for t in matching_tasks for v in t.values()]
+                    + [f["name"] for f in matching_files]
                 ).casefold()
             ):
-                match = search_content(folder, docs, query.casefold())
+                match = search_content(folder, matching_files, query.casefold())
                 if not match:
                     continue
                 e["match"] = match
+            if importance is not None:
+                e["matches"] = {"files": matching_files, "tasks": matching_tasks}
             counts = {
                 state: sum(t["state"] == state for t in tasks) for state in STATES
             }
@@ -522,19 +647,22 @@ def catalogue(
             if include_tasks:
                 e["tasks"] = tasks
             items.append(e)
-            if cache is not None:
-                if before == fingerprint(paths) and (
+            if (
+                cache is not None
+                and before == fingerprint(paths)
+                and (
                     not nested_dirs
                     or max(p.stat().st_mtime_ns for p in nested_dirs) < started
-                ):
-                    paths.extend(nested_dirs)
-                    cache[folder] = (paths, before + fingerprint(paths[4:]), e)
+                )
+            ):
+                paths.extend(nested_dirs)
+                cache[folder] = (paths, before + fingerprint(paths[4:]), e)
         except (ValueError, TypeError, KeyError, OSError, AttributeError) as err:
             errors.append(folder.name + " · " + str(err))
-    return dict(
-        events=sorted(items, key=lambda e: (e["date"], e["start"], e["end"])),
-        errors=errors,
-        workspace=projects.read() if (BASE / projects.MARKER).exists() else None,
-        library=str(BASE),
-        cli=CLI,
-    )
+    return {
+        "events": sorted(items, key=lambda e: (e["date"], e["start"], e["end"])),
+        "errors": errors,
+        "workspace": projects.read() if (BASE / projects.MARKER).exists() else None,
+        "library": str(BASE),
+        "cli": CLI,
+    }

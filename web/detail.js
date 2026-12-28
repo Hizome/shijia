@@ -210,6 +210,11 @@ function render() {
     )
     .join("");
   const v = $("#view");
+  bindMarks(v, db, () => poll(), () => {
+    if (!dirty && !busy && !conflict) return true;
+    toast("请先保存当前输入或刷新核对任务");
+    return false;
+  });
   if (tab === 0) {
     filesView(v);
     return;
@@ -243,7 +248,7 @@ function render() {
  <div class="row legend">${keys.map((s) => '<span><i class="key" style="background:' + ({ pending: "#ffb642", todo: "#c6cfdd" }[s] || states[s][1]) + '"></i>' + states[s][0] + " " + num(s) + "</span>").join("")}</div></div>
 
  <div class="row tools"><button onclick="editTask(false)">${icon("plus")}手动添加</button><button onclick="download()">${icon("export")}导出清单</button></div>
- <div id="items">${all.map((t) => `<button class="task ${selected === t.id ? "chosen" : ""}" onclick="choose(${t.id})">${icon(t.state, states[t.state][1])}<span><strong>${esc(t.title)}</strong><small>${icon(t.owner === "我" ? "user" : "bot")}执行人 ${esc(t.owner)} · ${esc(t.origin)} 创建</small></span>${badge(t.state)}</button>`).join("")}</div></div>
+ <div id="items">${all.map((t, i) => `<div class="rated"><button class="task ${selected === t.id ? "chosen" : ""}" onclick="choose(${t.id})">${icon(t.state, states[t.state][1])}<span><strong>${esc(t.title)}</strong><small>${icon(t.owner === "我" ? "user" : "bot")}执行人 ${esc(t.owner)} · ${esc(t.origin)} 创建</small></span>${badge(t.state)}</button>${markButton(t, i)}</div>`).join("")}</div></div>
  <div class="hint">任务保存在「任务.json」。外部修改会自动显示。</div></div>
  <div class="panel" id="detail"></div></div>`;
   if (n) detail();
@@ -282,7 +287,7 @@ function filesView(v) {
       .map((f, i) =>
         f.group !== group
           ? ""
-          : `<button class="task ${selectedFile === keyOf(f) ? "chosen" : ""}" onclick="selectFile(${i})">${icon("file", group === "工作文档" ? "#0c957b" : "#316bed")}<span><strong>${esc(f.name)}</strong><small>${sizeLabel(f.size)}</small></span></button>`,
+          : `<div class="rated"><button class="task ${selectedFile === keyOf(f) ? "chosen" : ""}" onclick="selectFile(${i})">${icon("file", group === "工作文档" ? "#0c957b" : "#316bed")}<span><strong>${esc(f.name)}</strong><small>${sizeLabel(f.size)}</small></span></button>${markButton(f, i)}</div>`,
       )
       .join("");
   v.innerHTML = `<div class="grid filegrid"><div><div class="panel filelist"><h3>原始资料　<small>${files.filter((f) => f.group === "原始资料").length} 份</small></h3>${rows("原始资料")}<button class="drop" onclick="$('#picker').click()">${icon("plus")} 拖入或选择文件，复制到会议目录</button><input id="picker" type="file" multiple hidden><div class="spread"><button class="link" onclick="$('#tree').click()">导入文件夹</button><button class="link" onclick="linkFile()">原地引用…</button></div><input id="tree" type="file" webkitdirectory multiple hidden><div class="line" style="padding:0"><div class="spread"><h3>工作文档</h3><button class="link" onclick="newNote()">＋ 新建文档</button></div>${rows("工作文档") || '<p class="hint">外部 Agent 写入的文档会在这里出现。</p>'}</div><button class="task" onclick="go(1)">${icon("list", "#316bed")}<span><strong>任务与验收</strong><small>任务.json</small></span><span class="tail dim">${db.tasks.length} 项　›</span></button></div><div class="hint">在此页直接粘贴聊天文字或截图。文件保存在本机。</div></div><div id="preview" class="panel pad"></div></div>`;
@@ -551,13 +556,16 @@ function editTask(edit, source = "") {
   popup(
     edit ? "编辑任务" : "手动添加任务",
     `
- ${lock ? '<div class="note">修改后需重新提交验收。</div>' : ""}
+ ${lock ? '<div class="note">仅调整重要性保留验收状态，修改任务内容需重新提交验收。</div>' : ""}
  <form id="edit"><label for="title">任务名称</label><input id="title" required maxlength="100" value="${esc(t.title)}">
+ ${importanceOptions(t.importance)}
  <label for="source">需求来源</label><input id="source" placeholder="文件名、时间或页码" list="sources" value="${esc(t.source)}"><datalist id="sources">${db.files.map((f) => '<option value="' + esc(f.name) + '">').join("")}</datalist>
  <label for="criteria">验收标准</label><textarea rows="3" id="criteria" placeholder="怎样算完成？">${esc(t.criteria)}</textarea>
  <label for="owner">执行人</label><input id="owner" required value="${esc(t.owner)}">
  <div class="actions">${cancel}<button class="blue">${edit ? "保存修改" : "创建任务"}</button></div></form>`,
   );
+  const levels = $("#edit .mark-options");
+  bindOptions(levels);
   $("#edit").onsubmit = (e) => {
     e.preventDefault();
     if (busy || conflict) {
@@ -572,7 +580,9 @@ function editTask(edit, source = "") {
       source: val("source"),
       owner: val("owner"),
     };
-    if (edit && Object.keys(data).every((k) => data[k] === t[k])) {
+    const level = Number(levels.dataset.value);
+    const changed = Object.keys(data).some((k) => data[k] !== (t[k] ?? ""));
+    if (edit && !changed && level === (t.importance || 0)) {
       $("#modal").close();
       return;
     }
@@ -583,7 +593,7 @@ function editTask(edit, source = "") {
         origin: "我",
       });
       db.tasks.unshift(t);
-    } else if (lock) {
+    } else if (lock && changed) {
       record(
         t,
         "变更前记录",
@@ -591,12 +601,15 @@ function editTask(edit, source = "") {
       );
       t.state = "doing";
     }
-    Object.assign(t, data);
-    record(t, edit ? "更新任务" : "创建任务", t.owner + " · " + t.criteria);
+    if (level) t.importance = level;
+    else delete t.importance;
+    if (changed) Object.assign(t, data);
+    record(t, edit ? "更新任务" : "创建任务",
+      t.owner + " · " + (t.criteria || "") + " · 重要性 " + (level || "未标记"));
     tab = 1;
     selected = t.id;
     finish(
-      lock ? "已更新，请重新提交验收" : edit ? "修改已保存" : "已加入任务清单",
+      lock && changed ? "已更新，请重新提交验收" : edit ? "修改已保存" : "已加入任务清单",
     );
   };
 }
@@ -737,6 +750,7 @@ function taskText(t) {
     "## T-" + t.id + " " + t.title,
     "执行人：" + t.owner,
     "状态：" + states[t.state][0],
+    "重要性：" + (t.importance || "未标记"),
     "来源：" + (t.source || "手动记录"),
     "验收标准：" + (t.criteria || "待补充"),
     "当前进度：" + (t.progress || "未填写"),
